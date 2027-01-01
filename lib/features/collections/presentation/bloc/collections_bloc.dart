@@ -67,9 +67,14 @@ class CollectionsBloc extends Bloc<CollectionsEvent, CollectionsState> {
       await _flush();
     });
     on<SetNodeTags>((e, emit) {
-      if (CollectionsTreeHelper.findNode(state.collections, e.id) != null) {
-        _updateLibrary(emit, state.library.tag(e.id, e.tags));
+      if (!_canEdit(
+        e,
+        CollectionsTreeHelper.findNode(state.collections, e.id) != null,
+      )) {
+        return;
       }
+      _updateLibrary(emit, state.library.tag(e.id, e.tags));
+      e.accepted?.complete(true);
     });
     on<SaveSmartCollection>(
       (e, emit) =>
@@ -94,7 +99,10 @@ class CollectionsBloc extends Bloc<CollectionsEvent, CollectionsState> {
     on<RenameNode>(_onRenameNode);
     on<UpdateNodeDescription>(_onUpdateNodeDescription);
     on<SetSharedTags>((event, emit) async {
-      if (CollectionsTreeHelper.findNode(state.collections, event.id) == null) {
+      if (!_canEdit(
+        event,
+        CollectionsTreeHelper.findNode(state.collections, event.id) != null,
+      )) {
         return;
       }
       await _commit(
@@ -105,6 +113,7 @@ class CollectionsBloc extends Bloc<CollectionsEvent, CollectionsState> {
           event.tags,
         ),
       );
+      event.accepted?.complete(true);
     });
     on<UpdateFolderDefaults>(_onUpdateFolderDefaults);
     on<UpdateNodeVariables>(_onUpdateNodeVariables);
@@ -470,12 +479,36 @@ class CollectionsBloc extends Bloc<CollectionsEvent, CollectionsState> {
     ];
   }
 
-  Future<void> _onAddFolder(AddFolder event, Emitter<CollectionsState> emit) {
+  // A dialog can outlive a branch change or a queued workspace replacement.
+  // Programmatic folder creation keeps the existing missing-parent fallback.
+  bool _canEdit(CollectionDialogEdit event, bool targetExists) {
+    if (targetExists && event.canApply?.call() != false) return true;
+    event.accepted?.complete(false);
+    return false;
+  }
+
+  Future<void> _onAddFolder(
+    AddFolder event,
+    Emitter<CollectionsState> emit,
+  ) async {
+    final parentId = event.parentId;
+    if (!_canEdit(
+      event,
+      event.accepted == null ||
+          parentId == null ||
+          CollectionsTreeHelper.isFolderDestination(
+            state.collections,
+            parentId,
+          ),
+    )) {
+      return;
+    }
     final newNode = CollectionNodeEntity(
       id: event.id ?? _uuid.v4(),
       name: event.name,
     );
-    return _commit(emit, _addToTree(newNode, event.parentId));
+    await _commit(emit, _addToTree(newNode, parentId));
+    event.accepted?.complete(true);
   }
 
   Future<void> _onSaveRequestToCollection(
@@ -562,8 +595,17 @@ class CollectionsBloc extends Bloc<CollectionsEvent, CollectionsState> {
     return _library == null ? Future.value() : _flush();
   }
 
-  Future<void> _onRenameNode(RenameNode event, Emitter<CollectionsState> emit) {
-    return _commit(
+  Future<void> _onRenameNode(
+    RenameNode event,
+    Emitter<CollectionsState> emit,
+  ) async {
+    if (!_canEdit(
+      event,
+      CollectionsTreeHelper.findNode(state.collections, event.id) != null,
+    )) {
+      return;
+    }
+    await _commit(
       emit,
       CollectionsTreeHelper.renameInTree(
         state.collections,
@@ -571,6 +613,7 @@ class CollectionsBloc extends Bloc<CollectionsEvent, CollectionsState> {
         event.newName,
       ),
     );
+    event.accepted?.complete(true);
   }
 
   // Check in event order, immediately before the synchronous tree update.
@@ -579,14 +622,17 @@ class CollectionsBloc extends Bloc<CollectionsEvent, CollectionsState> {
   Future<void> _commitDraft(
     Emitter<CollectionsState> emit,
     String id,
-    Completer<bool>? accepted, {
+    CollectionDialogEdit event, {
     required bool? isFolder,
     required bool Function(CollectionNodeEntity) matches,
     required bool Function(CollectionNodeEntity) alreadyApplied,
     required List<CollectionNodeEntity> Function() apply,
   }) async {
     final node = CollectionsTreeHelper.findNode(state.collections, id);
-    if (node == null || (isFolder != null && node.isFolder != isFolder)) {
+    final accepted = event.accepted;
+    if (node == null ||
+        (isFolder != null && node.isFolder != isFolder) ||
+        event.canApply?.call() == false) {
       accepted?.complete(false);
       return;
     }
@@ -608,7 +654,7 @@ class CollectionsBloc extends Bloc<CollectionsEvent, CollectionsState> {
   ) => _commitDraft(
     emit,
     event.id,
-    event.accepted,
+    event,
     isFolder: true,
     matches: (node) =>
         event.expected == null || node.folderDefaults == event.expected,
@@ -626,7 +672,7 @@ class CollectionsBloc extends Bloc<CollectionsEvent, CollectionsState> {
   ) => _commitDraft(
     emit,
     event.id,
-    event.accepted,
+    event,
     isFolder: event.expected?.isFolder,
     matches: (node) =>
         event.expected == null ||
@@ -648,7 +694,7 @@ class CollectionsBloc extends Bloc<CollectionsEvent, CollectionsState> {
     return _commitDraft(
       emit,
       event.id,
-      event.accepted,
+      event,
       isFolder: true,
       matches: (node) =>
           (event.expectedVariables == null ||
@@ -670,22 +716,29 @@ class CollectionsBloc extends Bloc<CollectionsEvent, CollectionsState> {
   Future<void> _onToggleFavorite(
     ToggleFavorite event,
     Emitter<CollectionsState> emit,
-  ) {
-    return _commit(
+  ) async {
+    final current = CollectionsTreeHelper.findNode(state.collections, event.id);
+    if (current == null || event.canApply?.call() == false) {
+      event.result?.complete(null);
+      return;
+    }
+    await _commit(
       emit,
       CollectionsTreeHelper.toggleFavoriteInTree(state.collections, event.id),
     );
+    event.result?.complete(!current.isFavorite);
   }
 
   Future<void> _onSaveExampleToNode(
     SaveExampleToNode event,
     Emitter<CollectionsState> emit,
-  ) {
-    if (CollectionsTreeHelper.findNode(state.collections, event.nodeId) ==
-        null) {
-      return Future.value();
-    }
-    return _commit(
+  ) async {
+    final node = CollectionsTreeHelper.findNode(
+      state.collections,
+      event.nodeId,
+    );
+    if (!_canEdit(event, node != null && !node.isFolder)) return;
+    await _commit(
       emit,
       CollectionsTreeHelper.addExampleToNode(
         state.collections,
@@ -693,6 +746,7 @@ class CollectionsBloc extends Bloc<CollectionsEvent, CollectionsState> {
         event.example,
       ),
     );
+    event.accepted?.complete(true);
   }
 
   Future<void> _onDeleteExample(
@@ -731,12 +785,18 @@ class CollectionsBloc extends Bloc<CollectionsEvent, CollectionsState> {
   Future<void> _onRenameExample(
     RenameExample event,
     Emitter<CollectionsState> emit,
-  ) {
-    if (CollectionsTreeHelper.findNode(state.collections, event.nodeId) ==
-        null) {
-      return Future.value();
+  ) async {
+    final node = CollectionsTreeHelper.findNode(
+      state.collections,
+      event.nodeId,
+    );
+    if (!_canEdit(
+      event,
+      node?.examples.any((example) => example.id == event.exampleId) == true,
+    )) {
+      return;
     }
-    return _commit(
+    await _commit(
       emit,
       CollectionsTreeHelper.renameExampleInNode(
         state.collections,
@@ -745,6 +805,7 @@ class CollectionsBloc extends Bloc<CollectionsEvent, CollectionsState> {
         event.newName,
       ),
     );
+    event.accepted?.complete(true);
   }
 
   /// UNDO of DeleteNode. Restores under the nearest surviving captured
@@ -812,6 +873,10 @@ class CollectionsBloc extends Bloc<CollectionsEvent, CollectionsState> {
   }
 
   Future<void> _onMoveNode(MoveNode event, Emitter<CollectionsState> emit) {
+    if (event.canApply?.call() == false) {
+      event.accepted?.complete(false);
+      return Future.value();
+    }
     final next = CollectionsTreeHelper.move(
       state.collections,
       event.nodeId,

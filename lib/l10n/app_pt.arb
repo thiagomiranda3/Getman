@@ -213,6 +213,7 @@
   "noEnvironment": "Sem ambiente",
   "exportAction": "EXPORTAR",
   "moveTo": "MOVER PARA...",
+  "collectionActionChanged": "A coleção mudou. Escolha a ação novamente.",
   "collectionMoveCancelled": "A coleção mudou. Nenhum item foi movido.",
   "moveNamed": "MOVER \"{name}\" PARA...",
   "root": "RAIZ (NÍVEL SUPERIOR)",

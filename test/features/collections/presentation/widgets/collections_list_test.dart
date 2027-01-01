@@ -10,6 +10,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:bloc_test/bloc_test.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -22,12 +23,14 @@ import 'package:getman/core/utils/postman/migration_preview.dart';
 import 'package:getman/features/collections/data/datasources/workspace_collections_data_source.dart';
 import 'package:getman/features/collections/data/services/workspace_sync_service.dart';
 import 'package:getman/features/collections/domain/entities/collection_node_entity.dart';
+import 'package:getman/features/collections/domain/entities/saved_example_entity.dart';
 import 'package:getman/features/collections/domain/repositories/collections_repository.dart';
 import 'package:getman/features/collections/domain/review_service.dart';
 import 'package:getman/features/collections/domain/usecases/collections_usecases.dart';
 import 'package:getman/features/collections/presentation/bloc/collections_bloc.dart';
 import 'package:getman/features/collections/presentation/bloc/collections_event.dart';
 import 'package:getman/features/collections/presentation/bloc/review_bloc.dart';
+import 'package:getman/features/collections/presentation/widgets/collection_action_origin.dart';
 import 'package:getman/features/collections/presentation/widgets/collection_node_row.dart';
 import 'package:getman/features/collections/presentation/widgets/collections_list.dart';
 import 'package:getman/features/collections/presentation/widgets/migration_dialog.dart';
@@ -891,6 +894,8 @@ void main() {
     expect(find.text('InsideReq'), findsNothing);
   });
 
+  _workspaceGestureTests(build, host);
+
   testWidgets('Escape cancels a collection drag before a folder drop', (
     tester,
   ) async {
@@ -1361,5 +1366,261 @@ void _sidebarSearchTests(
         expect(top('beta'), lessThan(top('alpha')));
       },
     );
+  });
+}
+
+void _workspaceGestureTests(
+  CollectionsBloc Function() build,
+  Widget Function(CollectionsBloc, MockTabsBloc) host,
+) {
+  group('collection action workspace', () {
+    late CollectionsBloc bloc;
+    late MockTabsBloc tabs;
+    String id(int i) => 'read-$i';
+    Finder row(int i) => find.byKey(ValueKey(id(i)));
+    CollectionNodeEntity request(int i, {String? address}) =>
+        CollectionNodeEntity(
+          id: id(i),
+          name: id(i),
+          isFolder: false,
+          config: HttpRequestConfigEntity(
+            id: id(i),
+            url: address ?? 'https://example.test/$i',
+          ),
+        );
+    Future<void> change(WidgetTester tester, CollectionsEvent event) async {
+      bloc.add(event);
+      await bloc.stream.first;
+      await tester.pump();
+    }
+
+    Future<void> mount(
+      WidgetTester tester, {
+      required List<CollectionNodeEntity> nodes,
+    }) async {
+      bloc = build();
+      addTearDown(bloc.close);
+      tabs = MockTabsBloc();
+      addTearDown(tabs.close);
+      bloc.add(ReplaceCollections(nodes));
+      await bloc.stream.first;
+      await tester.pumpWidget(host(bloc, tabs));
+      await tester.pump();
+    }
+
+    for (final painted in [false, true]) {
+      testWidgets(
+        'a held request cannot link across workspaces, painted=$painted',
+        (tester) async {
+          await mount(tester, nodes: [request(0)]);
+          final down = await tester.startGesture(tester.getCenter(row(0)));
+          const next = 'https://example.test/other';
+          bloc.add(ReplaceCollections([request(0, address: next)]));
+          await bloc.stream.first;
+          if (painted) await tester.pump();
+          await down.up();
+          await tester.pump();
+          verifyNever(() => tabs.add(any()));
+          await tester.tap(row(0));
+          final opened =
+              verify(() => tabs.add(captureAny())).captured.single as AddTab;
+          expect(opened.config!.url, next);
+        },
+      );
+    }
+
+    for (final menu in ['right click', 'trailing button']) {
+      testWidgets('$menu cannot delete a replacement request', (tester) async {
+        await mount(tester, nodes: [request(0)]);
+        if (menu == 'right click') {
+          await tester.tap(row(0), buttons: kSecondaryMouseButton);
+        } else {
+          await tester.tap(find.byKey(ValueKey('node_menu_${id(0)}')));
+        }
+        await tester.pumpAndSettle();
+        expect(find.text('DELETE').hitTestable(), findsOneWidget);
+        final replacement = request(0, address: 'https://example.test/other');
+        await change(tester, ReplaceCollections([replacement]));
+        await tester.tap(find.text('DELETE'));
+        await tester.pumpAndSettle();
+        expect(bloc.state.collections, [replacement]);
+        expect(bloc.state.library.trash, isEmpty);
+        expect(find.text('UNDO'), findsNothing);
+      });
+    }
+
+    testWidgets(
+      'a favorite queued behind a branch change is not applied or celebrated',
+      (tester) async {
+        const folder = CollectionNodeEntity(id: 'folder', name: 'Folder');
+        await mount(tester, nodes: [folder]);
+        await tester.tap(find.text('Folder'), buttons: kSecondaryMouseButton);
+        await tester.pumpAndSettle();
+        final down = await tester.startGesture(
+          tester.getCenter(find.text('FAVORITE')),
+        );
+        bloc.add(const ReplaceCollections([folder]));
+        await down.up();
+        await tester.pumpAndSettle();
+        expect(bloc.state.collections, const [folder]);
+        expect(find.text('Added to favorites'), findsNothing);
+      },
+    );
+
+    testWidgets(
+      'a queued workspace switch wins over favorite and move handlers',
+      (tester) async {
+        const parent = CollectionNodeEntity(id: 'folder', name: 'A');
+        const child = CollectionNodeEntity(id: 'child', name: 'B');
+        const nodes = [parent, child];
+        await mount(tester, nodes: nodes);
+        final origin = CollectionActionOrigin.capture(
+          tester.element(find.text('A')),
+          bloc,
+        );
+        final favorite = Completer<bool?>();
+        final moved = Completer<bool>();
+        bloc
+          ..add(const CollectionWorkspaceChanged())
+          ..add(
+            ToggleFavorite(
+              parent.id,
+              canApply: origin.current,
+              result: favorite,
+            ),
+          )
+          ..add(
+            MoveNode(
+              child.id,
+              parent.id,
+              canApply: origin.current,
+              accepted: moved,
+            ),
+          );
+        await tester.pump();
+        expect(origin.current(), isFalse);
+        expect(await favorite.future, isNull);
+        expect(await moved.future, isFalse);
+        expect(bloc.state.collections, nodes);
+      },
+    );
+
+    testWidgets('a settings path change alone invalidates a pending press', (
+      tester,
+    ) async {
+      await mount(tester, nodes: [request(0)]);
+      final settings = tester.element(row(0)).read<SettingsBloc>();
+      final down = await tester.startGesture(tester.getCenter(row(0)));
+      when(() => settings.state).thenReturn(
+        const SettingsState(
+          settings: SettingsEntity(workspacePath: 'synthetic/other'),
+        ),
+      );
+      await down.up();
+      await tester.pump();
+      verifyNever(() => tabs.add(any()));
+    });
+
+    testWidgets(
+      'keyboard focus cannot transfer to another branch with identical rows',
+      (tester) async {
+        final nodes = [request(0)];
+        await mount(tester, nodes: nodes);
+        final key = Focus.of(tester.element(find.text(id(0))))..requestFocus();
+        await tester.pump();
+        expect(key.hasPrimaryFocus, isTrue);
+        bloc.add(ReplaceCollections(nodes));
+        await bloc.stream.first;
+        await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+        await tester.pump();
+        await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+        verifyNever(() => tabs.add(any()));
+        await tester.tap(row(0));
+        verify(() => tabs.add(any())).called(1);
+      },
+    );
+
+    testWidgets('the held example belongs to its original workspace', (
+      tester,
+    ) async {
+      final example = SavedExampleEntity(
+        id: 'only',
+        name: 'Sample',
+        capturedAt: DateTime.utc(2027),
+        config: const HttpRequestConfigEntity(id: 'snapshot'),
+      );
+      final nodes = [
+        request(0).copyWith(examples: [example]),
+      ];
+      await mount(tester, nodes: nodes);
+      await tester.tap(find.byIcon(Icons.keyboard_arrow_right));
+      await tester.pumpAndSettle();
+      final sample = find.text('Sample');
+      final down = await tester.startGesture(tester.getCenter(sample));
+      bloc.add(ReplaceCollections(nodes));
+      await bloc.stream.first;
+      await down.up();
+      await tester.pump();
+      verifyNever(() => tabs.add(any()));
+      await tester.tap(sample);
+      verify(() => tabs.add(any())).called(1);
+    });
+    for (final where in ['folder', 'root', 'queue']) {
+      testWidgets('a drag to $where belongs only to the original workspace', (
+        tester,
+      ) async {
+        final nodes = [
+          const CollectionNodeEntity(id: 'destination', name: 'A Target'),
+          CollectionNodeEntity(
+            id: 'parent',
+            name: 'B Source',
+            children: [request(1)],
+          ),
+          request(0),
+        ];
+        await mount(tester, nodes: nodes);
+        await tester.tap(find.text('B Source'));
+        await tester.pumpAndSettle();
+        Future<TestGesture> dragFromParent() async {
+          final drag = await tester.startGesture(tester.getCenter(row(1)));
+          await drag.moveBy(const Offset(48, 0));
+          await tester.pump();
+          expect(find.text(id(1)), findsNWidgets(2));
+          return drag;
+        }
+
+        Future<void> release(
+          TestGesture drag, {
+          bool replaceBeforeUp = false,
+        }) async {
+          final target = where == 'root'
+              ? tester.getBottomLeft(
+                      find.byWidgetPredicate((w) => w is TreeView<dynamic>),
+                    ) +
+                    const Offset(60, -20)
+              : tester.getCenter(find.text('A Target'));
+          await drag.moveTo(target);
+          await tester.pump();
+          if (replaceBeforeUp) bloc.add(ReplaceCollections(nodes));
+          await drag.up();
+          await tester.pumpAndSettle();
+        }
+
+        final stale = await dragFromParent();
+        if (where != 'queue') await change(tester, ReplaceCollections(nodes));
+        await release(stale, replaceBeforeUp: where == 'queue');
+        expect(bloc.state.collections[1].children.single.id, id(1));
+        final fresh = await dragFromParent();
+        await change(tester, RenameNode(id(0), 'Unrelated rename'));
+        await release(fresh);
+        final moved = bloc.state.collections;
+        expect(moved[1].children, isEmpty);
+        expect(
+          (where == 'root' ? moved : moved.first.children).map((n) => n.id),
+          contains(id(1)),
+        );
+        verifyNever(() => tabs.add(any()));
+      });
+    }
   });
 }

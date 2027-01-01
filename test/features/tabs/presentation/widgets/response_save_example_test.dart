@@ -21,6 +21,7 @@ import 'package:getman/features/history/presentation/bloc/history_state.dart';
 import 'package:getman/features/settings/domain/entities/settings_entity.dart';
 import 'package:getman/features/settings/domain/usecases/settings_usecases.dart';
 import 'package:getman/features/settings/presentation/bloc/settings_bloc.dart';
+import 'package:getman/features/settings/presentation/bloc/settings_event.dart';
 import 'package:getman/features/tabs/domain/entities/panel_entity.dart';
 import 'package:getman/features/tabs/domain/entities/request_tab_entity.dart';
 import 'package:getman/features/tabs/domain/repositories/tabs_repository.dart';
@@ -167,9 +168,6 @@ void main() {
         ),
       ),
     );
-    await tester.runAsync(
-      () => Future<void>.delayed(const Duration(milliseconds: 300)),
-    );
     await tester.pumpAndSettle();
     return (tabs: tabsBloc, collections: collectionsBloc);
   }
@@ -181,6 +179,138 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('response_more_actions')));
     await tester.pumpAndSettle();
     expect(find.byIcon(Icons.bookmark_add_outlined), findsNothing);
+  });
+
+  group('save example destination', () {
+    final field = find.byKey(const ValueKey('name_prompt_field'));
+    final saveExample = find.byKey(const ValueKey('save_as_example_button'));
+
+    Future<({TabsBloc tabs, CollectionsBloc collections})> open(
+      WidgetTester tester, {
+      bool prompt = true,
+    }) async {
+      final blocs = await pump(tester, _tab(collectionNodeId: 'node1'));
+      await tester.tap(find.byKey(const ValueKey('response_more_actions')));
+      await tester.pumpAndSettle();
+      if (prompt) {
+        await tester.tap(saveExample);
+        await tester.pumpAndSettle();
+        await tester.enterText(field, 'Pending');
+        await tester.pump();
+      }
+      return blocs;
+    }
+
+    for (final change in ['workspace round trip', 'path change', 'relink']) {
+      testWidgets('the open menu expires after a $change', (tester) async {
+        final (:collections, :tabs) = await open(tester, prompt: false);
+        switch (change) {
+          case 'workspace round trip':
+            final tree = collections.state.collections;
+            collections
+              ..add(const ReplaceCollections([]))
+              ..add(ReplaceCollections(tree));
+          case 'path change':
+            // The settings path can change before the workspace listener
+            // delivers a fresh opening to the collections bloc.
+            tester
+                .element(find.byType(ResponseSection))
+                .read<SettingsBloc>()
+                .add(const UpdateWorkspacePath('/synthetic'));
+          case 'relink':
+            tabs.add(UpdateTab(_tab(collectionNodeId: 'other')));
+        }
+        await tester.pumpAndSettle();
+        await tester.tap(saveExample);
+        await tester.pumpAndSettle();
+        expect(field, findsNothing);
+        expect(find.textContaining('The collection changed.'), findsOneWidget);
+        expect(collections.state.collections.single.examples, isEmpty);
+      });
+    }
+
+    for (final change in [
+      'workspace switch',
+      'queued switch',
+      'removed request',
+      'folder replacement',
+      'tab reopening',
+      'relink',
+    ]) {
+      testWidgets('$change keeps the draft without saving', (tester) async {
+        final (:collections, :tabs) = await open(tester);
+        final tree = collections.state.collections;
+        if (change == 'queued switch') {
+          // Enqueue the replacement immediately before the keyboard submit
+          // callback, with no microtask gap to update the UI first.
+          final submit = tester.widget<TextField>(field).onSubmitted!;
+          collections.add(ReplaceCollections(tree));
+          submit('Pending');
+        } else {
+          switch (change) {
+            case 'workspace switch':
+              collections.add(ReplaceCollections(tree));
+            case 'removed request':
+              collections.add(const DeleteNode('node1'));
+            case 'folder replacement':
+              collections
+                ..add(const DeleteNode('node1'))
+                ..add(const AddFolder('Folder', id: 'node1'));
+            case 'tab reopening':
+              final opening = tabs.state.openings['tab1'];
+              tabs
+                ..add(const RemoveTab('tab1'))
+                ..add(const ReopenClosedTab());
+              await tester.pump();
+              expect(tabs.state.activeTab?.collectionNodeId, 'node1');
+              expect(tabs.state.openings['tab1'], isNot(same(opening)));
+            case 'relink':
+              tabs.add(UpdateTab(_tab(collectionNodeId: 'other')));
+          }
+          await tester.pumpAndSettle();
+          await tester.tap(find.text('SAVE'));
+        }
+        await tester.pumpAndSettle();
+        final expected = switch (change) {
+          'removed request' => const <CollectionNodeEntity>[],
+          'folder replacement' => const [
+            CollectionNodeEntity(id: 'node1', name: 'Folder'),
+          ],
+          _ => tree,
+        };
+        expect(collections.state.collections, expected);
+        expect(find.textContaining('Saved example'), findsNothing);
+        expect(field.hitTestable(), findsOneWidget);
+        expect(tester.widget<TextField>(field).controller!.text, 'Pending');
+        expect(find.textContaining('wasn’t saved'), findsOneWidget);
+        await tester.tap(find.text('CANCEL'));
+        await tester.pumpAndSettle();
+        expect(field, findsNothing);
+        expect(collections.state.collections, expected);
+      });
+    }
+
+    testWidgets('a later response leaves the capture at prompt time intact', (
+      tester,
+    ) async {
+      final (:collections, :tabs) = await open(tester);
+      final tab = tabs.state.activeTab!;
+      tabs.add(
+        UpdateTab(
+          tab.copyWith(response: tab.response!.copyWithBody('{"next":true}')),
+        ),
+      );
+      collections.add(const RenameNode('node1', 'Renamed'));
+      await tester.pumpAndSettle();
+      expect(tabs.state.activeTab!.response!.body, '{"next":true}');
+      await tester.tap(find.text('SAVE'));
+      await tester.pumpAndSettle();
+      final node = collections.state.collections.single;
+      expect(node.name, 'Renamed');
+      expect(node.examples.single.config.responseBody, '{"ok":true}');
+      expect(find.text('Saved example "Pending"'), findsOneWidget);
+      expect(field, findsNothing);
+    });
   });
 
   testWidgets('captures the request+response as an example on confirm', (

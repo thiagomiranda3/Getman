@@ -11,6 +11,7 @@ import 'package:getman/core/network/http_response.dart';
 import 'package:getman/core/theme/app_theme.dart';
 import 'package:getman/core/ui/material.dart';
 import 'package:getman/features/collections/domain/entities/saved_example_entity.dart';
+import 'package:getman/features/collections/presentation/widgets/collection_action_origin.dart';
 import 'package:getman/features/collections/presentation/widgets/example_menu.dart';
 import 'package:getman/features/collections/presentation/widgets/node_drag_data.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_bloc.dart';
@@ -28,6 +29,7 @@ class ExampleRow extends StatefulWidget {
     required this.depth,
     required this.rowWidth,
     required this.rowHeight,
+    this.origin,
     super.key,
   });
   final String nodeId;
@@ -36,6 +38,7 @@ class ExampleRow extends StatefulWidget {
   final int depth;
   final double rowWidth;
   final double rowHeight;
+  final CollectionActionOrigin? origin;
 
   @override
   State<ExampleRow> createState() => _ExampleRowState();
@@ -45,6 +48,7 @@ class _ExampleRowState extends State<ExampleRow> {
   bool _isHovered = false;
 
   void _open(BuildContext context) {
+    if (widget.origin?.current() == false) return;
     final cfg = widget.example.config;
     final response = cfg.statusCode != null
         ? HttpResponseEntity(

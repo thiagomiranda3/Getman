@@ -26,6 +26,7 @@ import 'package:getman/features/collections/domain/entities/saved_example_entity
 import 'package:getman/features/collections/domain/logic/collections_tree_helper.dart';
 import 'package:getman/features/collections/presentation/bloc/collections_bloc.dart';
 import 'package:getman/features/collections/presentation/bloc/collections_event.dart';
+import 'package:getman/features/collections/presentation/widgets/collection_action_origin.dart';
 import 'package:getman/features/environments/domain/logic/active_environment_helper.dart';
 import 'package:getman/features/environments/presentation/bloc/environments_bloc.dart';
 import 'package:getman/features/history/presentation/bloc/history_bloc.dart';
@@ -37,7 +38,7 @@ import 'package:getman/features/tabs/presentation/widgets/response/response_feed
 import 'package:getman/l10n/l10n.dart';
 import 'package:uuid/uuid.dart';
 
-enum _ResponseAction { projection, compare, saveExample, report }
+typedef _ResponseAction = Future<void> Function(BuildContext context);
 
 /// The action-button cluster shown in both the small and large response-body
 /// views: find (optional), copy, copy-as-bug-report, save-to-file, compare,
@@ -239,14 +240,42 @@ class ResponseBodyControls extends StatelessWidget {
   // Save as example
   // ---------------------------------------------------------------------------
 
-  Future<void> _saveAsExample(BuildContext context) async {
-    // Re-read at press time so we capture the response currently on screen.
-    final tab = context.read<TabsBloc>().state.tabs.byId(tabId);
-    final response = tab?.response;
-    final nodeId = tab?.collectionNodeId;
-    if (tab == null || response == null || nodeId == null) return;
+  // The popup can survive a rebuild. Bind its choice to the workspace and
+  // linked tab that offered it, before the user selects a menu item.
+  _ResponseAction _exampleAction(BuildContext context, String nodeId) {
+    final tabs = context.read<TabsBloc>();
+    final id = tabId;
+    final opening = tabs.state.openings[id];
+    final origin = CollectionActionOrigin.capture(
+      context,
+      context.read<CollectionsBloc>(),
+    );
+    HttpRequestTabEntity? linkedTab() {
+      if (tabs.isClosed || !identical(tabs.state.openings[id], opening)) {
+        return null;
+      }
+      final tab = tabs.state.tabs.byId(id);
+      return tab?.collectionNodeId == nodeId ? tab : null;
+    }
 
-    final collectionsBloc = context.read<CollectionsBloc>();
+    return (context) => _saveAsExample(context, origin, linkedTab);
+  }
+
+  Future<void> _saveAsExample(
+    BuildContext context,
+    CollectionActionOrigin origin,
+    HttpRequestTabEntity? Function() linkedTab,
+  ) async {
+    final tab = linkedTab();
+    final nodeId = tab?.collectionNodeId;
+    if (!origin.current() || tab == null || nodeId == null) {
+      showAppSnackBar(context, context.l10n.collectionActionChanged);
+      return;
+    }
+    // Capture once when the prompt opens. A later response is independent
+    // of the snapshot being named and does not change its destination.
+    final response = tab.response;
+    if (response == null) return;
     final messenger = ScaffoldMessenger.of(context);
     final strings = context.l10n;
     final now = DateTime.now();
@@ -256,23 +285,29 @@ class ResponseBodyControls extends StatelessWidget {
       context,
       title: context.l10n.saveExampleTitle,
       initialText: defaultName,
-      onConfirm: (name) {
-        final trimmed = name.trim().isEmpty ? defaultName : name.trim();
-        final example = SavedExampleEntity(
-          id: const Uuid().v4(),
-          name: trimmed,
-          capturedAt: now,
-          config: tab.config.copyWith(
-            statusCode: response.statusCode,
-            responseBody: response.body,
-            responseHeaders: response.headers,
-            durationMs: response.durationMs,
+      beforeConfirm: (name) => origin.confirm(
+        strings.collectionDraftConflict,
+        (current, accepted) => SaveExampleToNode(
+          nodeId,
+          SavedExampleEntity(
+            id: const Uuid().v4(),
+            name: name.trim(),
+            capturedAt: now,
+            config: tab.config.copyWith(
+              statusCode: response.statusCode,
+              responseBody: response.body,
+              responseHeaders: response.headers,
+              durationMs: response.durationMs,
+            ),
           ),
-        );
-        collectionsBloc.add(SaveExampleToNode(nodeId, example));
+          canApply: () => current() && linkedTab() != null,
+          accepted: accepted,
+        ),
+      ),
+      onConfirm: (name) {
         showAppSnackBarVia(
           messenger,
-          strings.exampleSaved(trimmed),
+          strings.exampleSaved(name.trim()),
           routine: true,
         );
       },
@@ -427,7 +462,7 @@ class ResponseBodyControls extends StatelessWidget {
     return [
       actionMenuItem(
         context,
-        _ResponseAction.compare,
+        _compareResponse,
         strings.compareResponse,
         Icons.difference_outlined,
         key: const ValueKey('compare_response_button'),
@@ -437,22 +472,22 @@ class ResponseBodyControls extends StatelessWidget {
       if (copyEnabled && response.bodyIssue == null)
         actionMenuItem(
           context,
-          _ResponseAction.projection,
+          (context) => showJsonProjection(context, tabId),
           strings.editorProject,
           Icons.filter_alt_outlined,
           key: const ValueKey('jsonpath_projection_button'),
         ),
-      if (tab.collectionNodeId != null)
+      if (tab.collectionNodeId case final nodeId?)
         actionMenuItem(
           context,
-          _ResponseAction.saveExample,
+          _exampleAction(context, nodeId),
           strings.saveExample,
           Icons.bookmark_add_outlined,
           key: const ValueKey('save_as_example_button'),
         ),
       actionMenuItem(
         context,
-        _ResponseAction.report,
+        _copyBugReport,
         strings.copyBug,
         Icons.bug_report_outlined,
         key: const ValueKey('copy_bug_report_button'),
@@ -506,15 +541,7 @@ class ResponseBodyControls extends StatelessWidget {
                         .byId(tabId)
                         ?.response;
                     if (!identical(current, response)) return;
-                    unawaited(switch (action) {
-                      _ResponseAction.projection => showJsonProjection(
-                        context,
-                        tabId,
-                      ),
-                      _ResponseAction.compare => _compareResponse(context),
-                      _ResponseAction.saveExample => _saveAsExample(context),
-                      _ResponseAction.report => _copyBugReport(context),
-                    });
+                    unawaited(action(context));
                   },
           ),
       ],

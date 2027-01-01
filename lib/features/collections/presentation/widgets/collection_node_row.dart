@@ -24,6 +24,7 @@ import 'package:getman/features/collections/domain/entities/collection_node_enti
 import 'package:getman/features/collections/domain/logic/collections_tree_helper.dart';
 import 'package:getman/features/collections/presentation/bloc/collections_bloc.dart';
 import 'package:getman/features/collections/presentation/bloc/collections_event.dart';
+import 'package:getman/features/collections/presentation/widgets/collection_action_origin.dart';
 import 'package:getman/features/collections/presentation/widgets/collection_node_menu.dart';
 import 'package:getman/features/collections/presentation/widgets/node_action_sheet.dart';
 import 'package:getman/features/collections/presentation/widgets/node_drag_data.dart';
@@ -44,6 +45,7 @@ class CollectionNodeRow extends StatelessWidget {
     required this.rowWidth,
     required this.rowHeight,
     this.isSelected = false,
+    this.origin,
     super.key,
   });
   final CollectionNodeEntity node;
@@ -57,6 +59,7 @@ class CollectionNodeRow extends StatelessWidget {
   /// tab — painted with an accent bar + tint so the user can see which tree
   /// node their active tab came from.
   final bool isSelected;
+  final CollectionActionOrigin? origin;
 
   @override
   Widget build(BuildContext context) {
@@ -66,7 +69,7 @@ class CollectionNodeRow extends StatelessWidget {
     if (context.isPhone) return child;
     return Draggable<NodeDragData>(
       maxSimultaneousDrags: 1,
-      data: NodeDragData(node.id),
+      data: NodeDragData(node.id, canApply: origin?.current),
       feedback: context.appMotion.treeDragFeedback(
         context,
         child: Material(
@@ -111,7 +114,7 @@ class _NodeInteractionState extends State<_NodeInteraction> {
   CollectionNodeEntity get node => widget.row.node;
   void _open() {
     final config = node.config;
-    if (config == null) return;
+    if (config == null || widget.row.origin?.current() == false) return;
     context.read<TabsBloc>().add(
       AddTab(
         config: config,
@@ -127,12 +130,19 @@ class _NodeInteractionState extends State<_NodeInteraction> {
     final row = widget.row;
     final isPhone = context.isPhone;
     final onLongPress = isPhone
-        ? () => NodeActionSheet.show(context, node)
+        ? () {
+            if (row.origin?.current() != false) {
+              unawaited(NodeActionSheet.show(context, node));
+            }
+          }
         : null;
     // Right-click anywhere on the row opens the same menu as the trailing
     // "⋮" button, at the cursor.
-    void showMenuAt(Offset position) =>
+    void showMenuAt(Offset position) {
+      if (row.origin?.current() != false) {
         unawaited(showCollectionNodeMenuAt(context, node, position));
+      }
+    }
 
     final inner = SizedBox(
       width: row.rowWidth,
@@ -167,6 +177,7 @@ class _NodeInteractionState extends State<_NodeInteraction> {
       // neither highlights this target nor gets accepted (D4).
       onWillAcceptWithDetails: (details) {
         final legal =
+            details.data.canApply?.call() != false &&
             details.data.nodeId != node.id &&
             !CollectionsTreeHelper.isDescendantOrSelf(
               context.read<CollectionsBloc>().state.collections,
@@ -192,7 +203,7 @@ class _NodeInteractionState extends State<_NodeInteraction> {
             : CollectionsTreeHelper.parentIdOf(tree, live.id);
         final id = details.data.nodeId;
         if (CollectionsTreeHelper.parentIdOf(tree, id) == parent) return;
-        bloc.add(MoveNode(id, parent));
+        bloc.add(MoveNode(id, parent, canApply: details.data.canApply));
       },
       builder: (context, candidateData, rejectedData) => ActionMenuShortcuts(
         onOpen: showMenuAt,
@@ -286,7 +297,7 @@ class _NodeLabel extends StatelessWidget {
               ),
             ),
           ?tagIndicator,
-          CollectionNodeMenu(node: node),
+          CollectionNodeMenu(node: node, origin: row.origin),
         ],
       ),
     );

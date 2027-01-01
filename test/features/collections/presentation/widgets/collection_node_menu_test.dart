@@ -4,9 +4,11 @@
 // CollectionsBloc event / dialog / snackbar (favorite, rename, describe,
 // variables, add subfolder, export, export docs, delete with UNDO).
 
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:bloc_test/bloc_test.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -32,6 +34,7 @@ import 'package:getman/features/tabs/domain/entities/request_tab_entity.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_bloc.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_event.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_state.dart';
+import 'package:getman/l10n/l10n.dart';
 import 'package:mocktail/mocktail.dart';
 
 import '../../../../support/test_file_picker.dart';
@@ -153,6 +156,61 @@ void main() {
     await tester.pumpAndSettle();
     return bloc;
   }
+
+  for (final action in [
+    'RENAME',
+    'ADD SUBFOLDER',
+    'EDIT DESCRIPTION',
+    'Shared tags (Git)',
+    'Tags',
+  ]) {
+    testWidgets(
+      'workspace switch keeps a pending $action out of the new tree',
+      (tester) async {
+        final bloc = await openMenu(
+          tester,
+          _folderNode,
+          seedTree: [_folderNode],
+        );
+        addTearDown(bloc.close);
+        await tester.tap(find.text(action));
+        await tester.pumpAndSettle();
+        final field = find.byKey(const ValueKey('name_prompt_field'));
+        await tester.enterText(field, 'Pending');
+        await tester.pump();
+        // Two branches can contain exactly the same folder.
+        final opening = bloc.state.workspaceOpening;
+        bloc.add(const ReplaceCollections([_folderNode]));
+        await tester.pumpAndSettle();
+        expect(identical(bloc.state.workspaceOpening, opening), isFalse);
+        await tester.tap(find.text(action == 'ADD SUBFOLDER' ? 'ADD' : 'SAVE'));
+        await tester.pumpAndSettle();
+        expect(bloc.state.collections, [_folderNode]);
+        expect(bloc.state.library.tags, isEmpty);
+        expect(field.hitTestable(), findsOneWidget);
+        expect(tester.widget<TextField>(field).controller!.text, 'Pending');
+        expect(find.textContaining('wasn’t saved'), findsOneWidget);
+      },
+    );
+  }
+
+  testWidgets('a removed parent never creates a stray folder at the root', (
+    tester,
+  ) async {
+    final bloc = await openMenu(tester, _folderNode, seedTree: [_folderNode]);
+    addTearDown(bloc.close);
+    await tester.tap(find.text('ADD SUBFOLDER'));
+    await tester.pumpAndSettle();
+    final field = find.byKey(const ValueKey('name_prompt_field'));
+    await tester.enterText(field, 'Nested');
+    await tester.pump();
+    bloc.add(const DeleteNode('f1'));
+    await tester.tap(find.text('ADD'));
+    await tester.pumpAndSettle();
+    expect(bloc.state.collections, isEmpty);
+    expect(field.hitTestable(), findsOneWidget);
+    expect(find.textContaining('wasn’t saved'), findsOneWidget);
+  });
 
   group('menu entries', () {
     testWidgets('folder menu shows all folder entries', (tester) async {
@@ -446,17 +504,25 @@ void main() {
     });
 
     testWidgets(
-      'EXPORT TO POSTMAN writes the collection JSON to the picked path and '
-      'confirms with a snackbar',
+      'EXPORT TO POSTMAN confirms a browser download or a native file',
       (tester) async {
-        // Mock the file_picker channel: the "save" dialog picks a temp path.
-        final dir = Directory.systemTemp.createTempSync('getman_menu_export');
-        addTearDown(() => dir.deleteSync(recursive: true));
-        final savePath = '${dir.path}/my_folder.postman_collection.json';
+        const fileName = 'my_folder.postman_collection.json';
+        String? savePath;
+        if (!kIsWeb) {
+          final dir = Directory.systemTemp.createTempSync('getman_menu_export');
+          addTearDown(() => dir.deleteSync(recursive: true));
+          savePath = '${dir.path}/$fileName';
+        }
+        final saves = <Map<Object?, Object?>>[];
         const channel = MethodChannel('miguelruivo.flutter.plugins.filepicker');
         tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
           channel,
-          (call) async => call.method == 'save' ? savePath : null,
+          (call) async {
+            if (call.method != 'save') return null;
+            saves.add(call.arguments as Map<Object?, Object?>);
+            // A browser download has no local path.
+            return savePath;
+          },
         );
         addTearDown(
           () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
@@ -490,12 +556,18 @@ void main() {
         await tester.pumpAndSettle();
 
         expect(tester.takeException(), isNull);
+        final saved = saves.single;
+        expect(saved['fileName'], fileName);
+        final text = utf8.decode(saved['bytes']! as List<int>);
+        final collection = jsonDecode(text) as Map<String, Object?>;
+        expect(collection['info'], containsPair('name', 'My Folder'));
+        if (kIsWeb) {
+          expect(find.text(english.fileDownloadRequested), findsOneWidget);
+          expect(find.textContaining('Exported to'), findsNothing);
+          return;
+        }
         expect(find.textContaining('Exported to'), findsOneWidget);
-        expect(
-          File(savePath).readAsStringSync(),
-          contains('My Folder'),
-          reason: 'the exported Postman JSON should carry the node name',
-        );
+        expect(File(savePath!).readAsStringSync(), text);
       },
     );
 

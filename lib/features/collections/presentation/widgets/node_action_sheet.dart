@@ -12,7 +12,7 @@ import 'package:getman/core/theme/app_theme.dart';
 import 'package:getman/core/theme/responsive.dart';
 import 'package:getman/core/ui/material.dart';
 import 'package:getman/core/ui/widgets/app_snack_bar.dart';
-import 'package:getman/core/ui/widgets/name_prompt_dialog.dart';
+import 'package:getman/core/ui/widgets/responsive_dialog.dart';
 import 'package:getman/core/utils/json_file_io.dart';
 import 'package:getman/core/utils/postman/postman_collection_mapper.dart';
 import 'package:getman/features/collections/domain/entities/collection_node_entity.dart';
@@ -20,15 +20,16 @@ import 'package:getman/features/collections/domain/logic/collections_tree_helper
 import 'package:getman/features/collections/domain/logic/credential_review.dart';
 import 'package:getman/features/collections/presentation/bloc/collections_bloc.dart';
 import 'package:getman/features/collections/presentation/bloc/collections_event.dart';
+import 'package:getman/features/collections/presentation/widgets/collection_action_origin.dart';
 import 'package:getman/features/collections/presentation/widgets/collection_library_dialog.dart';
 import 'package:getman/features/collections/presentation/widgets/collection_node_menu.dart'
-    show renameOpenTabsForNode, showNodeDescriptionDialog;
+    show showNodeDescriptionDialog, showNodeRenameDialog, toggleNodeFavorite;
 import 'package:getman/features/collections/presentation/widgets/collection_variables_dialog.dart';
 import 'package:getman/features/collections/presentation/widgets/credential_review_dialog.dart';
 import 'package:getman/features/collections/presentation/widgets/delete_node_with_undo.dart';
 import 'package:getman/features/collections/presentation/widgets/export_api_docs_dialog.dart';
 import 'package:getman/features/collections/presentation/widgets/folder_defaults_dialog.dart';
-import 'package:getman/features/tabs/presentation/bloc/tabs_bloc.dart';
+import 'package:getman/features/collections/presentation/widgets/new_folder_dialog.dart';
 import 'package:getman/l10n/l10n.dart';
 
 /// Touch-first replacement for the three-dot context menu. Opened via long-
@@ -38,6 +39,7 @@ import 'package:getman/l10n/l10n.dart';
 class NodeActionSheet {
   static Future<void> show(BuildContext context, CollectionNodeEntity node) {
     final collectionsBloc = context.read<CollectionsBloc>();
+    final origin = CollectionActionOrigin.capture(context, collectionsBloc);
     return showModalBottomSheet<void>(
       context: context,
       backgroundColor: Colors.transparent,
@@ -57,7 +59,9 @@ class NodeActionSheet {
           ),
           child: ColoredBox(
             color: Theme.of(sheetContext).scaffoldBackgroundColor,
-            child: SingleChildScrollView(child: _SheetBody(node: node)),
+            child: SingleChildScrollView(
+              child: _SheetBody(node: node, origin: origin),
+            ),
           ),
         ),
       ),
@@ -66,8 +70,9 @@ class NodeActionSheet {
 }
 
 class _SheetBody extends StatelessWidget {
-  const new({required this.node});
+  const new({required this.node, required this.origin});
   final CollectionNodeEntity node;
+  final CollectionActionOrigin origin;
 
   @override
   Widget build(BuildContext context) {
@@ -120,7 +125,9 @@ class _SheetBody extends StatelessWidget {
                   ? context.l10n.unfavorite
                   : context.l10n.favorite,
               onTap: () {
-                context.read<CollectionsBloc>().add(ToggleFavorite(node.id));
+                unawaited(
+                  toggleNodeFavorite(context, node.id, origin, notify: false),
+                );
                 Navigator.of(context).pop();
               },
             ),
@@ -144,22 +151,8 @@ class _SheetBody extends StatelessWidget {
             icon: Icons.edit,
             label: context.l10n.rename,
             onTap: () {
-              final bloc = context.read<CollectionsBloc>();
-              final tabsBloc = context.read<TabsBloc>();
               Navigator.of(context).pop();
-              unawaited(
-                NamePromptDialog.show(
-                  context,
-                  title: context.l10n.rename,
-                  initialText: node.name,
-                  onConfirm: (name) {
-                    bloc.add(RenameNode(node.id, name));
-                    // Same tab-title carry-over as the desktop context menu
-                    // (see collection_node_menu.renameOpenTabsForNode).
-                    renameOpenTabsForNode(tabsBloc, node.id, name);
-                  },
-                ),
-              );
+              showNodeRenameDialog(context, node, notify: false);
             },
           ),
           _Action(
@@ -178,13 +171,7 @@ class _SheetBody extends StatelessWidget {
                 final bloc = context.read<CollectionsBloc>();
                 Navigator.of(context).pop();
                 unawaited(
-                  NamePromptDialog.show(
-                    context,
-                    title: context.l10n.addSubfolder,
-                    confirmLabel: context.l10n.add,
-                    onConfirm: (name) =>
-                        bloc.add(AddFolder(name, parentId: node.id)),
-                  ),
+                  showNewFolderDialog(context, bloc, parentId: node.id),
                 );
               },
             ),
@@ -210,9 +197,8 @@ class _SheetBody extends StatelessWidget {
             icon: Icons.drive_file_move_outline,
             label: context.l10n.moveTo,
             onTap: () {
-              final bloc = context.read<CollectionsBloc>();
               Navigator.of(context).pop();
-              unawaited(_MoveToSheet.show(context, node, bloc));
+              unawaited(_MoveToSheet.show(context, node, origin));
             },
           ),
           _Action(
@@ -274,7 +260,18 @@ class _Action extends StatelessWidget {
         : theme.colorScheme.onSurface;
 
     return InkWell(
-      onTap: onTap,
+      onTap: () {
+        // The actions sheet stays on its own route even if its source row
+        // is recycled. The destination picker below checks its own receipt.
+        final sheet = context.findAncestorWidgetOfExactType<_SheetBody>();
+        if (sheet != null && !sheet.origin.current()) {
+          if (dismissCurrentDialog(context)) {
+            showAppSnackBar(context, context.l10n.collectionActionChanged);
+          }
+          return;
+        }
+        onTap();
+      },
       child: Container(
         constraints: BoxConstraints(minHeight: context.touchTargetMin),
         padding: EdgeInsets.symmetric(
@@ -306,8 +303,9 @@ class _MoveToSheet {
   static Future<void> show(
     BuildContext context,
     CollectionNodeEntity source,
-    CollectionsBloc bloc,
+    CollectionActionOrigin origin,
   ) {
+    final bloc = origin.bloc;
     final folders = _flattenFolders(bloc.state.collections, exclude: source.id);
     return showModalBottomSheet<void>(
       context: context,
@@ -330,7 +328,14 @@ class _MoveToSheet {
           Navigator.of(sheetContext).pop();
           if (bloc.isClosed) return;
           final accepted = Completer<bool>();
-          bloc.add(MoveNode(source.id, parentId, accepted: accepted));
+          bloc.add(
+            MoveNode(
+              source.id,
+              parentId,
+              accepted: accepted,
+              canApply: origin.current,
+            ),
+          );
           if (!await accepted.future) showAppSnackBarVia(messenger, message);
         }
 

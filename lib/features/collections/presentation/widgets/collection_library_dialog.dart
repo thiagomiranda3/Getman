@@ -19,6 +19,7 @@ import 'package:getman/features/collections/domain/logic/workspace_search.dart';
 import 'package:getman/features/collections/presentation/bloc/collections_bloc.dart';
 import 'package:getman/features/collections/presentation/bloc/collections_event.dart';
 import 'package:getman/features/collections/presentation/bloc/collections_state.dart';
+import 'package:getman/features/collections/presentation/widgets/collection_action_origin.dart';
 import 'package:getman/features/history/presentation/bloc/history_bloc.dart';
 import 'package:getman/features/history/presentation/bloc/history_state.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_bloc.dart';
@@ -38,6 +39,7 @@ String _label(BuildContext context, TagOrigin origin) {
 Future<void> editTags(BuildContext context, String id, {bool shared = false}) {
   final bloc = context.read<CollectionsBloc>();
   final s = context.l10n;
+  final origin = CollectionActionOrigin.capture(context, bloc);
   return NamePromptDialog.show(
     context,
     title: shared ? s.sharedTags : s.workTags,
@@ -52,10 +54,14 @@ Future<void> editTags(BuildContext context, String id, {bool shared = false}) {
             ?.join(', '),
     allowEmpty: true,
     confirmLabel: s.save,
-    onConfirm: (value) {
-      final tags = value.split(',').toSet();
-      bloc.add(shared ? SetSharedTags(id, tags) : SetNodeTags(id, tags));
-    },
+    beforeConfirm: (value) =>
+        origin.confirm(s.collectionDraftConflict, (current, accepted) {
+          final tags = value.split(',').toSet();
+          return shared
+              ? SetSharedTags(id, tags, canApply: current, accepted: accepted)
+              : SetNodeTags(id, tags, canApply: current, accepted: accepted);
+        }),
+    onConfirm: (_) {},
   );
 }
 
@@ -87,6 +93,7 @@ class _BrowserState extends State<_Browser> {
   String? smart;
   bool busy = false;
   List<SearchHit> results = [];
+  late CollectionActionOrigin _resultOrigin;
   CollectionsBloc get bloc => context.read<CollectionsBloc>();
   @override
   void initState() {
@@ -113,6 +120,7 @@ class _BrowserState extends State<_Browser> {
     });
     if (!busy) return;
     delay.run(() async {
+      final origin = CollectionActionOrigin.capture(context, bloc);
       final data = bloc.state;
       final saved = view == LibraryView.smart;
       final output = await compute<WorkspaceQuery, List<SearchHit>>(
@@ -136,6 +144,7 @@ class _BrowserState extends State<_Browser> {
       if (!mounted || version != serial) return;
       setState(() {
         results = output;
+        _resultOrigin = origin;
         busy = false;
       });
     });
@@ -149,6 +158,17 @@ class _BrowserState extends State<_Browser> {
       selection: TextSelection.collapsed(offset: query.length),
     );
     _refresh();
+  }
+
+  bool _currentHit(int serial, SearchHit hit) {
+    if (version != serial) return false;
+    if (hit.source == SearchSource.tab || hit.source == SearchSource.history) {
+      return true;
+    }
+    if (_resultOrigin.current()) return true;
+    // The settings path can change before the tree listener refreshes us.
+    _refresh();
+    return false;
   }
 
   void _open(SearchHit hit) {
@@ -222,6 +242,7 @@ class _BrowserState extends State<_Browser> {
   }
 
   List<Widget> _search(CollectionLibrary library) {
+    final serial = version;
     final s = context.l10n;
     return [
       if (view == LibraryView.smart) ...[
@@ -270,8 +291,10 @@ class _BrowserState extends State<_Browser> {
         const LinearProgressIndicator()
       else if (text.text.trim().isNotEmpty && results.isEmpty)
         Text(s.noMatches),
-      for (final hit in results.take(limit))
+      for (final (index, hit) in results.take(limit).indexed)
         ListTile(
+          // A new result set must not inherit an old press at this index.
+          key: ValueKey((serial, index)),
           leading: Text(hit.method),
           title: Text(
             hit.title.isEmpty ? s.newRequest : hit.title,
@@ -293,10 +316,16 @@ class _BrowserState extends State<_Browser> {
               ? IconButton(
                   icon: const Icon(Icons.label_outline),
                   tooltip: s.workTags,
-                  onPressed: () => editTags(context, hit.id),
+                  onPressed: () {
+                    if (_currentHit(serial, hit)) {
+                      unawaited(editTags(context, hit.id));
+                    }
+                  },
                 )
               : null,
-          onTap: () => _open(hit),
+          onTap: () {
+            if (_currentHit(serial, hit)) _open(hit);
+          },
         ),
       if (results.length > limit)
         TextButton(
@@ -394,7 +423,9 @@ class _BrowserState extends State<_Browser> {
       listeners: [
         BlocListener<CollectionsBloc, CollectionsState>(
           listenWhen: (a, b) =>
-              a.collections != b.collections || a.library != b.library,
+              !identical(a.workspaceOpening, b.workspaceOpening) ||
+              a.collections != b.collections ||
+              a.library != b.library,
           listener: (_, _) => _refresh(),
         ),
         BlocListener<TabsBloc, TabsState>(

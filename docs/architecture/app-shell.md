@@ -79,7 +79,10 @@ control. Query changes return to the top match. Keep the static tile as the
 builder child and key it by command so a press cannot land on a new result.
 
 Resolve saved requests, history entries, open tabs and environments by ID
-when selected. A missing target makes `_Command.resolve` return null. Keep
+when selected. A saved request and the New Folder action also need the
+workspace opening and path captured when building the command catalog.
+Check New Folder again after the palette pops. A missing target or changed
+workspace makes `_Command.resolve` return null before activation. Keep
 the route, query and focus, refresh the catalog and announce the changed
 results. Defer a new choice until the refreshed rows have had a frame to
 appear. A fresh edit releases this guard and starts the ordinary search.
