@@ -113,17 +113,20 @@ test('slow launch offers no false retry and hands off at first frame', async t =
   assert.deepEqual(external, []);
 });
 
-test('the launch message cannot obscure Flutter when its script is omitted', async t => {
+test('the launch message cannot obscure Flutter when the host blocks inline scripts', async t => {
   const page = await launch(t, 'en-US', async (file, route) => {
     if (file !== 'index.html') return false;
     await route.fulfill({
       contentType: 'text/html',
-      body: index.replace(/<script>[\s\S]*?<\/script>/, ''),
+      headers: { 'Content-Security-Policy': "script-src 'self' 'wasm-unsafe-eval'" },
+      body: index,
     });
     return true;
   });
   await page.waitForFunction(() => window.painted);
-  assert.equal(await page.locator('#getman-launch').isVisible(), false);
+  const launchMessage = page.locator('#getman-launch');
+  assert.equal(await launchMessage.count(), 1);
+  assert.equal(await launchMessage.isVisible(), false);
 });
 
 for (const [asset, failure] of [
