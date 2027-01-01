@@ -126,7 +126,7 @@ widgets + screens). Shared cross-feature code lives under `lib/core/`. See
 | `lib/features/environments/domain/repositories` | `environments_repository.dart` (abstract). |
 | `lib/features/environments/domain/usecases` | `environments_usecases.dart`. |
 | `lib/features/environments/presentation/bloc` | `environments_bloc.dart` / `environments_event.dart` / `environments_state.dart`. |
-| `lib/features/environments/presentation/widgets` | `environments_dialog.dart`, `environment_editor.dart`, `environment_selector.dart`, `quick_env_switcher.dart` (Cmd/Ctrl+E). |
+| `lib/features/environments/presentation/widgets` | `environments_dialog.dart`, `environment_editor.dart`, `environment_selector.dart`, `quick_env_switcher.dart` (Cmd/Ctrl+E), shared reveal behavior in `core/ui/widgets/suggestion_menu.dart`. |
 
 ### `history` — read-only request history (writes only via send)
 

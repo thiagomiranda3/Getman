@@ -1556,6 +1556,56 @@ void _layoutAndAutocompleteTests() {
   });
 
   group('URL autocomplete from history + collections (B4)', () {
+    testWidgets(
+      'history visibility before accepting a suggestion at large type',
+      (tester) async {
+        tester.view.devicePixelRatio = 1;
+        tester.view.physicalSize = const Size(1300, 400);
+        tester.platformDispatcher.textScaleFactorTestValue = 1.8;
+        addTearDown(tester.view.resetDevicePixelRatio);
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+        const tab = HttpRequestTabEntity(
+          tabId: 'draft',
+          config: HttpRequestConfigEntity(id: 'draft', method: 'POST'),
+        );
+        final bloc = await _loadedBloc(_repository, _sendRequestUseCase, tab);
+        addTearDown(bloc.close);
+        final history = _defaultHistoryBloc([
+          for (var i = 0; i < 8; i++)
+            HttpRequestConfigEntity(id: 'h$i', url: 'https://api.test/$i'),
+        ]);
+        await _pump(tester, bloc, tab.tabId, historyBloc: history);
+        final field = find.byKey(const ValueKey('url_field'));
+        await tester.enterText(field, 'api');
+        await tester.pump();
+        const last = 'https://api.test/7';
+        await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
+        await tester.pump();
+        expect(find.text(last).hitTestable(), findsOneWidget);
+        Scrollable.of(tester.element(find.text(last))).position.jumpTo(0);
+        await tester.pump();
+        expect(find.text(last).hitTestable(), findsNothing);
+        expect(await tester.sendKeyEvent(LogicalKeyboardKey.enter), isTrue);
+        await tester.pump();
+        expect(bloc.state.activeTab!.config.url, 'api');
+        expect(bloc.state.activeTab!.isSending, isFalse);
+        expect(find.text(last).hitTestable(), findsOneWidget);
+        expect(await tester.sendKeyEvent(LogicalKeyboardKey.enter), isTrue);
+        await tester.pump();
+        await tester.pump();
+        expect(bloc.state.activeTab!.config.url, last);
+        expect(bloc.state.activeTab!.isSending, isFalse);
+        verifyZeroInteractions(_sendRequestUseCase);
+        expect(
+          tester.widget<TextField>(field).focusNode!.hasPrimaryFocus,
+          isTrue,
+        );
+        await tester.pumpWidget(const SizedBox());
+        await tester.pump(const Duration(seconds: 11));
+      },
+    );
+
     testWidgets('holding Enter after accepting a URL keeps the draft', (
       tester,
     ) async {

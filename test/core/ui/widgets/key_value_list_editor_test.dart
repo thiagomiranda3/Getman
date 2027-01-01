@@ -111,6 +111,57 @@ String _valTextAt(WidgetTester tester, int index) => tester
     .text;
 
 void _rowContinuityTests() {
+  testWidgets('row visibility before accepting a suggestion after scrolling', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(850, 325);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetPhysicalSize);
+    await _pump(
+      tester,
+      _EchoHarness(
+        initial: {for (var i = 0; i < 18; i++) 'Header-$i': 'value'},
+        variables: LayeredVariableContext(
+          environmentVariables: {
+            for (var i = 0; i < 25; i++) 'env$i': 'example',
+          },
+          environmentName: 'Development',
+        ),
+      ),
+    );
+    final target = find.descendant(
+      of: find.byKey(const ValueKey('kv_val_7')),
+      matching: find.byType(TextField),
+    );
+    final parent = Scrollable.of(
+      tester.element(find.byKey(const ValueKey('kv_val_0'))),
+      axis: Axis.vertical,
+    ).position..jumpTo(180);
+    await tester.pump();
+    await Scrollable.ensureVisible(tester.element(target), alignment: 1);
+    await tester.pump();
+    await tester.enterText(target, '{{env');
+    await tester.pump();
+    final focus = tester.widget<TextField>(target).focusNode!;
+    final first = find.text('env0');
+    expect(first.hitTestable(), findsOneWidget);
+    expect(tester.getRect(first).bottom, lessThan(tester.getRect(target).top));
+    expect(focus.hasPrimaryFocus, isTrue);
+    parent.jumpTo(parent.pixels + tester.getTopLeft(target).dy - 10);
+    await tester.pump();
+    expect(first.hitTestable(), findsOneWidget);
+    expect(
+      tester.getRect(first).top,
+      greaterThan(tester.getRect(target).bottom),
+    );
+    expect(focus.hasPrimaryFocus, isTrue);
+    await tester.tap(first, kind: PointerDeviceKind.mouse);
+    await tester.pump();
+    expect(_valTextAt(tester, 7), '{{env0}}');
+    expect(focus.hasPrimaryFocus, isTrue);
+  });
+
   group('editing across external row changes', () {
     const draft = TextEditingValue(
       text: 'edição',

@@ -1,5 +1,6 @@
 // test/core/ui/widgets/variable_autocomplete_test.dart
 import 'package:flutter/foundation.dart';
+import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:getman/core/theme/themes/brutalist/brutalist_theme.dart';
@@ -39,6 +40,7 @@ void main() {
   Future<void> pump(
     WidgetTester tester, {
     List<String> Function(String text)? urlSuggestionsFor,
+    VariableSuggestionsProvider suggestionsFor = _suggest,
     ValueChanged<String>? onAccepted,
   }) {
     return tester.pumpWidget(
@@ -48,7 +50,7 @@ void main() {
           body: VariableAutocomplete(
             controller: controller,
             focusNode: focusNode,
-            suggestionsFor: _suggest,
+            suggestionsFor: suggestionsFor,
             onAccepted: onAccepted,
             urlSuggestionsFor: urlSuggestionsFor,
             child: TextField(controller: controller, focusNode: focusNode),
@@ -57,6 +59,279 @@ void main() {
       ),
     );
   }
+
+  group('visibility before accepting a suggestion', () {
+    List<VariableSuggestion> many(String query) => buildVariableSuggestions(
+      query: query,
+      userVariableNames: [
+        for (var i = 0; i < 25; i++) 'v${i.toString().padLeft(2, '0')}',
+      ],
+      classify: _classify,
+      includeDynamics: false,
+    );
+
+    void visible(WidgetTester tester, String name, {bool selected = true}) {
+      final label = find.text(name);
+      expect(label.hitTestable(), findsOneWidget);
+      final labels = tester.widgetList<Semantics>(
+        find.ancestor(of: label, matching: find.byType(Semantics)),
+      );
+      expect(labels.any((s) => s.properties.selected == true), selected);
+      final row = tester.getRect(
+        find.ancestor(of: label, matching: find.byType(InkWell)).first,
+      );
+      final list = tester.getRect(
+        find.ancestor(of: label, matching: find.byType(ListView)).first,
+      );
+      expect(row.top, greaterThanOrEqualTo(list.top - 0.01));
+      expect(row.bottom, lessThanOrEqualTo(list.bottom + 0.01));
+      expect(focusNode.hasPrimaryFocus, isTrue);
+    }
+
+    for (final accept in [LogicalKeyboardKey.enter, LogicalKeyboardKey.tab]) {
+      testWidgets('wrap both ways, then accept with ${accept.debugName}', (
+        tester,
+      ) async {
+        final accepted = <String>[];
+        await pump(tester, suggestionsFor: many, onAccepted: accepted.add);
+        await tester.enterText(find.byType(TextField), '{{');
+        await tester.pump();
+        visible(tester, 'v00');
+        for (final (arrow, name) in [
+          (LogicalKeyboardKey.arrowUp, 'v24'),
+          (LogicalKeyboardKey.arrowDown, 'v00'),
+          (LogicalKeyboardKey.arrowUp, 'v24'),
+          (LogicalKeyboardKey.arrowUp, 'v23'),
+        ]) {
+          await tester.sendKeyEvent(arrow);
+          await tester.pump();
+          visible(tester, name);
+        }
+        expect(await tester.sendKeyEvent(accept), isTrue);
+        await tester.pump();
+        expect(controller.text, '{{v23}}');
+        expect(accepted, ['{{v23}}']);
+        expect(focusNode.hasPrimaryFocus, isTrue);
+      });
+    }
+
+    Future<void> browseToEnd(WidgetTester tester) async {
+      await tester.enterText(find.byType(TextField), '{{');
+      await tester.pump();
+      final scroll = Scrollable.of(tester.element(find.text('v00'))).position;
+      scroll.jumpTo(scroll.maxScrollExtent);
+      await tester.pump();
+      expect(find.text('v00').hitTestable(), findsNothing);
+      visible(tester, 'v24', selected: false);
+    }
+
+    for (final key in [
+      LogicalKeyboardKey.enter,
+      LogicalKeyboardKey.numpadEnter,
+      LogicalKeyboardKey.tab,
+    ]) {
+      testWidgets(
+        'scrolling needs a fresh ${key.debugName} to accept a hidden choice',
+        (tester) async {
+          final accepted = <String>[];
+          await pump(tester, suggestionsFor: many, onAccepted: accepted.add);
+          await browseToEnd(tester);
+          await tester.sendKeyDownEvent(key);
+          try {
+            await tester.pump();
+            expect(controller.text, '{{');
+            visible(tester, 'v00');
+            expect(await tester.sendKeyRepeatEvent(key), isTrue);
+            await tester.pump();
+            expect(accepted, isEmpty);
+            visible(tester, 'v00');
+          } finally {
+            await tester.sendKeyUpEvent(key);
+          }
+          expect(await tester.sendKeyEvent(key), isTrue);
+          await tester.pump();
+          expect(accepted, ['{{v00}}']);
+          expect(focusNode.hasPrimaryFocus, isTrue);
+        },
+      );
+    }
+
+    testWidgets('manual scroll does not prevent a deliberate click', (
+      tester,
+    ) async {
+      await pump(tester, suggestionsFor: many);
+      await browseToEnd(tester);
+      await tester.tap(find.text('v24'));
+      await tester.pump();
+      expect(controller.text, '{{v24}}');
+      expect(focusNode.hasPrimaryFocus, isTrue);
+    });
+
+    testWidgets('a held click never lands on a replacement row', (
+      tester,
+    ) async {
+      await pump(tester, suggestionsFor: many);
+      await tester.enterText(find.byType(TextField), '{{');
+      await tester.pump();
+      final press = await tester.startGesture(
+        tester.getCenter(find.text('v00')),
+      );
+      await tester.enterText(find.byType(TextField), '{{v2');
+      await tester.pump();
+      visible(tester, 'v20');
+      await press.up();
+      await tester.pump();
+      expect(controller.text, '{{v2');
+      expect(focusNode.hasPrimaryFocus, isTrue);
+    });
+
+    testWidgets('a menu follows a row out of and back into a clipped pane', (
+      tester,
+    ) async {
+      final parent = ScrollController();
+      addTearDown(parent.dispose);
+      Widget surface({bool away = false}) => MaterialApp(
+        theme: brutalistTheme(Brightness.light),
+        home: Scaffold(
+          body: Center(
+            child: SizedBox(
+              height: 145,
+              child: Offstage(
+                offstage: away,
+                child: TickerMode(
+                  enabled: !away,
+                  child: SingleChildScrollView(
+                    controller: parent,
+                    child: Column(
+                      children: [
+                        const SizedBox(height: 50),
+                        VariableAutocomplete(
+                          controller: controller,
+                          focusNode: focusNode,
+                          suggestionsFor: many,
+                          child: TextField(
+                            controller: controller,
+                            focusNode: focusNode,
+                          ),
+                        ),
+                        const SizedBox(height: 500),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpWidget(surface());
+      await tester.enterText(find.byType(TextField), '{{');
+      await tester.pump();
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
+      await tester.pump();
+      visible(tester, 'v24');
+      parent.jumpTo(188);
+      await tester.pump();
+      expect(find.text('v24').hitTestable(), findsNothing);
+      expect(find.text('v00').hitTestable(), findsNothing);
+      parent.jumpTo(0);
+      await tester.pump();
+      visible(tester, 'v24');
+      await tester.pumpWidget(surface(away: true));
+      expect(find.text('v24', skipOffstage: false).hitTestable(), findsNothing);
+      await tester.pumpWidget(surface());
+      visible(tester, 'v24');
+    });
+
+    testWidgets('a narrow field leaves room for the highlighted name at 2x', (
+      tester,
+    ) async {
+      tester.platformDispatcher.textScaleFactorTestValue = 2;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: brutalistTheme(Brightness.light),
+          home: Scaffold(
+            body: Align(
+              alignment: Alignment.topRight,
+              child: SizedBox(
+                width: 104,
+                child: VariableAutocomplete(
+                  controller: controller,
+                  focusNode: focusNode,
+                  suggestionsFor: many,
+                  child: TextField(
+                    controller: controller,
+                    focusNode: focusNode,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.enterText(find.byType(TextField), '{{');
+      await tester.pump();
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
+      await tester.pump();
+      visible(tester, 'v24');
+      final label = tester.renderObject<RenderParagraph>(find.text('v24'));
+      expect(label.didExceedMaxLines, isFalse);
+      final edge = tester.getRect(find.byType(Scaffold)).right;
+      expect(
+        tester.getRect(find.byType(ListView)).right,
+        lessThanOrEqualTo(edge),
+      );
+    });
+
+    testWidgets('a keyboard inset keeps the final choice above the keyboard', (
+      tester,
+    ) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(700, 450);
+      tester.view.viewInsets = const FakeViewPadding(bottom: 335);
+      addTearDown(tester.view.resetViewInsets);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      addTearDown(tester.view.resetPhysicalSize);
+      await pump(tester, suggestionsFor: many);
+      await tester.enterText(find.byType(TextField), '{{');
+      await tester.pump();
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
+      await tester.pump();
+      visible(tester, 'v24');
+      expect(tester.getRect(find.text('v24')).bottom, lessThanOrEqualTo(115));
+    });
+
+    testWidgets(
+      'filter and resize while scrolled preserve a usable selection',
+      (tester) async {
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.resetDevicePixelRatio);
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+        await pump(tester, suggestionsFor: many);
+        await tester.enterText(find.byType(TextField), '{{');
+        await tester.pump();
+        await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
+        await tester.pump();
+        visible(tester, 'v24');
+        tester.view.physicalSize = const Size(510, 245);
+        tester.platformDispatcher.textScaleFactorTestValue = 1.8;
+        await tester.pump();
+        visible(tester, 'v24');
+        await tester.enterText(find.byType(TextField), '{{v2');
+        await tester.pump();
+        visible(tester, 'v24');
+        await tester.enterText(find.byType(TextField), '{{v21');
+        await tester.pump();
+        visible(tester, 'v21');
+        await tester.tap(find.text('v21'));
+        await tester.pump();
+        expect(controller.text, '{{v21}}');
+        expect(focusNode.hasPrimaryFocus, isTrue);
+      },
+    );
+  });
 
   testWidgets('typing "{{" opens the menu with all suggestions', (
     tester,

@@ -54,11 +54,16 @@ class ResponsiveDialogScaffold extends StatelessWidget {
     super.key,
     this.actions,
     this.contentPadding,
+    this.contentHandlesScroll = false,
   });
   final Widget title;
   final Widget content;
   final List<Widget>? actions;
   final EdgeInsetsGeometry? contentPadding;
+
+  /// Keep the viewport bounded on glass too when the body owns its scroll
+  /// position, e.g. a fixed search field above a keyboard-navigated list.
+  final bool contentHandlesScroll;
 
   @override
   Widget build(BuildContext context) {
@@ -114,6 +119,7 @@ class ResponsiveDialogScaffold extends StatelessWidget {
               child: _DialogBody(
                 title: title,
                 content: content,
+                contentHandlesScroll: contentHandlesScroll,
                 actions: actions,
                 contentPadding: bodyInsets,
                 titlePadding: titleInsets,
@@ -234,7 +240,7 @@ class DialogList extends StatelessWidget {
 /// an actions bar — mirroring `AlertDialog`'s structure so content does not
 /// reflow.
 ///
-/// Note: unlike `AlertDialog` (which bounds its content via `Flexible`), the
+/// By default, unlike `AlertDialog` (which bounds content via `Flexible`), the
 /// content here gets *unbounded* height inside a `SingleChildScrollView`, so a
 /// caller passing a bare `Column`/`ListView` must self-bound it (e.g. a
 /// `ConstrainedBox`/`SizedBox`/`shrinkWrap`) — exactly as every current dialog
@@ -244,6 +250,7 @@ class _DialogBody extends StatelessWidget {
   const new({
     required this.title,
     required this.content,
+    required this.contentHandlesScroll,
     required this.contentPadding,
     required this.titlePadding,
     required this.actionsPadding,
@@ -254,12 +261,17 @@ class _DialogBody extends StatelessWidget {
   final EdgeInsetsGeometry actionsPadding;
   final Widget title;
   final Widget content;
+  final bool contentHandlesScroll;
   final List<Widget>? actions;
   final EdgeInsetsGeometry contentPadding;
 
   @override
   Widget build(BuildContext context) {
     final dialogTheme = Theme.of(context).dialogTheme;
+    final body = DefaultTextStyle.merge(
+      style: dialogTheme.contentTextStyle ?? const TextStyle(),
+      child: content,
+    );
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -278,13 +290,9 @@ class _DialogBody extends StatelessWidget {
           ),
         ),
         Flexible(
-          child: SingleChildScrollView(
-            padding: contentPadding,
-            child: DefaultTextStyle.merge(
-              style: dialogTheme.contentTextStyle ?? const TextStyle(),
-              child: content,
-            ),
-          ),
+          child: contentHandlesScroll
+              ? Padding(padding: contentPadding, child: body)
+              : SingleChildScrollView(padding: contentPadding, child: body),
         ),
         if (actions != null && actions!.isNotEmpty)
           Padding(padding: actionsPadding, child: _DialogActions(actions!)),
