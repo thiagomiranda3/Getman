@@ -5,6 +5,27 @@ All notable changes to **Getman** are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.30.5] - 2027-01-01
+
+### Fixed
+
+- Disconnecting an MCP request, closing its tab or changing protocols
+  stops outstanding local reads. An error while releasing a stream no
+  longer replaces an answer that arrived successfully. The server may
+  still finish work it already received.
+- Closing Getman releases live connections together and prevents a
+  queued reconnect from opening another session during shutdown.
+- Getman stops reading an SSE response after a rejected request or a
+  disconnect. A stray message or a second close can no longer hide the
+  reason a WebSocket or SSE session ended.
+
+### Performance
+
+- Long lines in SSE events and streaming MCP replies no longer require
+  scanning the same text again with every incoming chunk.
+- WebSocket and SSE logs keep the newest 500 entries even during a
+  burst, without holding every message until the next screen update.
+
 ## [1.30.4] - 2027-01-01
 
 ### Fixed

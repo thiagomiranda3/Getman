@@ -278,10 +278,15 @@ class _SseConnection implements RealtimeConnection {
             ),
             cancelToken: _cancel,
           )
-          .then((response) {
+          .then((response) async {
             final body = response.data;
+            if (_cancel.isCancelled) {
+              await _stopReading(unread: body);
+              return;
+            }
             if (body == null) {
               _emit(RealtimeFrame.error('No response body'));
+              await _stopReading();
               return;
             }
             // The SSE spec fails the connection on a non-2xx status — without
@@ -302,6 +307,7 @@ class _SseConnection implements RealtimeConnection {
                 ),
               );
               _emit(RealtimeFrame.close());
+              await _stopReading(unread: body);
               return;
             }
             // Decode through a single streaming UTF-8 decoder so a multi-byte
@@ -315,33 +321,38 @@ class _SseConnection implements RealtimeConnection {
             // only bounds text still awaiting a terminator — a complete
             // event arriving in one chunk dispatches at full size.
             _sub = decoded.listen(
-              (text) {
-                for (final event in _parser.addChunk(text)) {
-                  _emit(RealtimeFrame.incoming(_truncateFrameText(event)));
-                }
+              (text) => _parser.forEachEvent(text, _incoming),
+              onError: (Object e) {
+                _emit(RealtimeFrame.error(e.toString()));
+                unawaited(_stopReading());
               },
-              onError: (Object e) => _emit(RealtimeFrame.error(e.toString())),
               onDone: () {
-                for (final event in _parser.flush()) {
-                  _emit(RealtimeFrame.incoming(_truncateFrameText(event)));
-                }
+                _parser.flush().forEach(_incoming);
                 _emit(RealtimeFrame.close());
               },
             );
           })
-          .catchError((Object e) {
-            if (e is DioException && CancelToken.isCancel(e)) return;
+          .catchError((Object e) async {
+            if (_cancel.isCancelled) return;
             _emit(RealtimeFrame.error(e.toString()));
+            await _stopReading();
           }),
     );
   }
-  final _controller = StreamController<RealtimeFrame>.broadcast();
+  // All emissions originate in async callbacks. Deliver parsed events
+  // directly to the bounded bloc queue rather than queuing one microtask
+  // per event in a large response chunk.
+  final _controller = StreamController<RealtimeFrame>.broadcast(sync: true);
   final SseParser _parser = SseParser();
   final CancelToken _cancel = CancelToken();
-  StreamSubscription<dynamic>? _sub;
+  StreamSubscription<String>? _sub;
+
+  void _incoming(String event) {
+    _emit(RealtimeFrame.incoming(_truncateFrameText(event)));
+  }
 
   void _emit(RealtimeFrame f) {
-    if (!_controller.isClosed) _controller.add(f);
+    if (!_cancel.isCancelled && !_controller.isClosed) _controller.add(f);
   }
 
   @override
@@ -352,10 +363,26 @@ class _SseConnection implements RealtimeConnection {
     /* SSE is read-only */
   }
 
+  // Dio's response handler and the downstream stream have independent
+  // lifetimes. Stop the adapter and detach even an unconsumed response.
+  Future<void> _stopReading({ResponseBody? unread}) async {
+    if (!_cancel.isCancelled) _cancel.cancel();
+    try {
+      if (unread != null) {
+        await unread.stream.listen(null).cancel();
+      } else {
+        final closing = _sub?.cancel();
+        _sub = null;
+        await closing;
+      }
+    } on Object {
+      // A late cleanup failure must not replace the original stream error.
+    }
+  }
+
   @override
   Future<void> close() async {
-    if (!_cancel.isCancelled) _cancel.cancel();
-    await _sub?.cancel();
+    await _stopReading();
     if (!_controller.isClosed) await _controller.close();
   }
 }

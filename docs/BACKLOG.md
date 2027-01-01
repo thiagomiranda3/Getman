@@ -27,13 +27,6 @@ regression coverage, a wiki update for changes in use and a desktop release
 from green master. Verify changes on small windows, wide screens, with keyboard
 and pointer, in translated layouts and with reduced motion.
 
-### Q228 — Finish streaming work when a connection ends
-
-| ID | Work and acceptance check | Main seam | Effort |
-|---|---|---|---|
-| Q228 | Disconnect or close a tab while an MCP streaming call is waiting. Cancel the underlying stream, complete pending calls and avoid leftover listeners after reconnecting. Check independent and concurrent sessions with synthetic streams. | MCP requests and connection lifetime | M |
-| Q229 | Verify whether a fragmented SSE line repeatedly scans or copies old input. Limit work to each incoming fragment while retaining the existing size policy, event IDs, split line endings and recovery. Benchmark the same local data at several chunk sizes. | Shared SSE parsing | M |
-
 ### M15 — Trust the import result
 
 | ID | Work and acceptance check | Main seam | Effort |
@@ -101,6 +94,7 @@ and pointer, in translated layouts and with reduced motion.
 | Q160 | Sending a request and a failed copy can each create two live announcements. Provide one accessible status per event while preserving theme indicators, explicit keyboard focus and localized, actionable errors. Test slow and fast sends, failure, retries, dialogs and the unified ribbon. | ResponseFeedback, progress indicators and CopyFeedback | M |
 | Q161 | Populated URL and Save to Collection fields lose their accessible names. Keep a stable localized name on the actual field as editing begins, without duplicate hints, announcing the value as a label, changing focus or triggering a send. | UrlField and NamePromptDialog | S |
 | Q225 | Preserve an unambiguous accessible name in sidebar, command and open-tab searches while typing, clearing and reopening. Verify the value remains separate, including with saved filters, in each language. | Search fields and screen reader hints | S |
+| Q231 | Keep the cookie retry notice, search and remaining rows reachable in a short dialog at 1.5 text scale. Check the Chrome failure at 320 by 400, translations and keyboard reach without showing stored contents outside the dialog. | Cookie manager layout | S |
 
 ### M23 — Preserve Undo and Redo across navigation
 
@@ -153,6 +147,7 @@ and pointer, in translated layouts and with reduced motion.
 |---|---|---|---|
 | Q190 | Stress quick sequences of single-item deletions, delayed saves, overlapping notices, keyboard navigation and dismissal. Check that a useful Undo or retry stays reachable, acts on the right item once and is never invoked in a different workspace. | Shared notices, Undo actions and save recovery | M |
 | Q226 | Make Undo reachable while Settings is still open after removing a client certificate association. Verify dialog-local notices on wide screens, through resize and with keyboard without taking remote settings or paths from a real profile. | Settings and dialog feedback | S |
+| Q233 | Exercise the real Settings route in the browser as well as on desktop. Cover the absence of desktop-only folder and updater controls in the browser and keep native interactions covered. | Settings dialog tests | S |
 
 ### M32 — Keep response formatting bounded
 

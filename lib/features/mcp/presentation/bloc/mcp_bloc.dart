@@ -4,6 +4,7 @@
 import 'dart:developer';
 
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:getman/core/network/cancel_handle.dart';
 import 'package:getman/core/network/mcp_service.dart';
 import 'package:getman/features/mcp/presentation/bloc/mcp_event.dart';
 import 'package:getman/features/mcp/presentation/bloc/mcp_state.dart';
@@ -23,6 +24,7 @@ class McpBloc extends Bloc<McpEvent, McpState> {
 
   final McpService _service;
   final Map<String, McpConnection> _connections = {};
+  final _opening = <String, NetworkCancelHandle>{};
 
   // Reopen reuses tab ids. Fresh identities can be forgotten on close
   // without ever matching a previous connection's pending work.
@@ -35,6 +37,7 @@ class McpBloc extends Bloc<McpEvent, McpState> {
     McpConnectRequested event,
     Emitter<McpState> emit,
   ) async {
+    if (isClosed) return;
     final epoch = Object();
     final closing = _teardown(event.tabId, next: epoch);
     emit(
@@ -46,7 +49,12 @@ class McpBloc extends Bloc<McpEvent, McpState> {
     await closing;
     if (!_current(event.tabId, epoch)) return;
     try {
-      final conn = await _service.connect(event.url, headers: event.headers);
+      final handle = _opening[event.tabId] = NetworkCancelHandle();
+      final conn = await _service.connect(
+        event.url,
+        headers: event.headers,
+        cancelHandle: handle,
+      );
       if (!_current(event.tabId, epoch)) {
         // Superseded while the handshake was in flight — the bloc closed, or
         // the TAB closed/disconnected/reconnected (the old isClosed-only
@@ -56,6 +64,7 @@ class McpBloc extends Bloc<McpEvent, McpState> {
         await conn.close();
         return;
       }
+      _opening.remove(event.tabId);
       _connections[event.tabId] = conn;
       final tools = await conn.listTools();
       if (!_current(event.tabId, epoch)) {
@@ -235,20 +244,24 @@ class McpBloc extends Bloc<McpEvent, McpState> {
     } else {
       _epochs[tabId] = next;
     }
+    _opening.remove(tabId)?.cancel();
     await _connections.remove(tabId)?.close();
   }
 
   @override
   Future<void> close() async {
     _epochs.clear();
-    // Snapshot + clear BEFORE awaiting: an in-flight _onConnect can resume
-    // during the awaits and mutate the map mid-iteration
-    // (ConcurrentModificationError) if we iterate _connections directly.
+    for (final handle in _opening.values) {
+      handle.cancel();
+    }
+    _opening.clear();
     final conns = [..._connections.values];
     _connections.clear();
-    for (final conn in conns) {
-      await conn.close();
-    }
-    return await super.close();
+    // Close the event intake before a queued connect can acquire a new
+    // transport. Start every teardown even if one peer is slow to release.
+    await Future.wait<void>([
+      super.close(),
+      for (final conn in conns) Future<void>.sync(conn.close),
+    ]);
   }
 }

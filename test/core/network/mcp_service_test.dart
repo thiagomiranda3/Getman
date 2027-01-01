@@ -4,6 +4,7 @@ import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:getman/core/network/cancel_handle.dart';
 import 'package:getman/core/network/mcp_service.dart';
 import 'package:getman/core/network/network_config.dart';
 import 'package:mocktail/mocktail.dart';
@@ -381,7 +382,7 @@ void main() {
   );
 
   test(
-    'callTool surfaces an isError result and forwards the cancel token',
+    'callTool surfaces isError without cancelling a shared caller token',
     () async {
       final token = CancelToken();
       stubPosts([
@@ -410,16 +411,167 @@ void main() {
       final result = await conn.callTool('boom', const {}, cancelToken: token);
       expect(result.isError, isTrue);
       expect(result.textBlocks, ['bad input']);
-      // The caller's cancel token reaches the underlying POST so an in-flight
-      // call can be aborted.
-      verify(
+      await conn.close();
+      expect(token.isCancelled, isFalse);
+    },
+  );
+
+  test(
+    'caller cancellation reaches a pending POST and its raw stream',
+    () async {
+      final caller = CancelToken();
+      final body = StreamController<Uint8List>();
+      addTearDown(body.close);
+      stubPosts([
+        resp(_jsonBody(_initResult())),
+        resp(_jsonBody({})),
+        resp(_openSseBody(body)),
+      ]);
+      final connection = await service.connect('https://mcp.invalid/');
+      final call = connection.callTool('echo', {}, cancelToken: caller);
+      final aborted = expectLater(
+        call,
+        throwsA(
+          isA<DioException>().having(
+            (e) => e.type,
+            'type',
+            DioExceptionType.cancel,
+          ),
+        ),
+      );
+      await pumpEventQueue();
+      expect(body.hasListener, isTrue);
+      caller.cancel('stopped');
+      await aborted;
+      expect(body.hasListener, isFalse);
+      final requests = verify(
         () => dio.post<ResponseBody>(
           any(),
           data: any(named: 'data'),
           options: any(named: 'options'),
-          cancelToken: token,
+          cancelToken: captureAny(named: 'cancelToken'),
         ),
-      ).called(1);
+      ).captured.cast<CancelToken>();
+      expect(requests.last.cancelError?.error, 'stopped');
+      expect(requests.first.isCancelled, isFalse);
+      await connection.close();
+    },
+  );
+
+  for (final opening in [true, false]) {
+    test(
+      'teardown errors preserve the cancellation, opening=$opening',
+      () async {
+        final body = StreamController<Uint8List>(
+          onCancel: () async => throw StateError('already disconnected'),
+        );
+        addTearDown(body.close);
+        stubPosts([
+          if (!opening) ...[
+            resp(_jsonBody(_initResult())),
+            resp(_jsonBody({})),
+          ],
+          resp(_openSseBody(body)),
+        ]);
+        final signal = NetworkCancelHandle();
+        final caller = CancelToken();
+        const url = 'https://mcp.invalid/';
+        final connection = opening ? null : await service.connect(url);
+        final pending = connection == null
+            ? service.connect(url, cancelHandle: signal)
+            : connection.callTool('echo', {}, cancelToken: caller);
+        final aborted = expectLater(
+          pending,
+          throwsA(
+            isA<DioException>().having(
+              (e) => e.type,
+              'type',
+              DioExceptionType.cancel,
+            ),
+          ),
+        );
+        await pumpEventQueue();
+        expect(body.hasListener, isTrue);
+        if (opening) {
+          signal.cancel();
+        } else {
+          caller.cancel();
+        }
+        await aborted;
+        await pumpEventQueue();
+        expect(body.hasListener, isFalse);
+        await connection?.close();
+      },
+    );
+  }
+
+  test('teardown errors cannot turn a received reply into a failure', () async {
+    final body = StreamController<Uint8List>(
+      onCancel: () async => throw StateError('already disconnected'),
+    );
+    addTearDown(body.close);
+    stubPosts([
+      resp(_jsonBody(_initResult())),
+      resp(_jsonBody({})),
+      resp(_openSseBody(body)),
+    ]);
+    final connection = await service.connect('https://mcp.invalid/');
+    final pending = connection.listTools();
+    body.add(
+      _sseFrame({
+        'id': 2,
+        'result': {'tools': <dynamic>[]},
+      }),
+    );
+    expect(await pending, isEmpty);
+    expect(body.hasListener, isFalse);
+    await connection.close();
+  });
+
+  test('the opening handle cannot cancel an established session', () async {
+    final opening = NetworkCancelHandle();
+    stubPosts([
+      resp(_jsonBody(_initResult())),
+      resp(_jsonBody({})),
+      resp(_jsonBody({'id': 2, 'result': <String, dynamic>{}})),
+    ]);
+    final connection = await service.connect(
+      'https://mcp.invalid/',
+      cancelHandle: opening,
+    );
+    opening.cancel();
+    expect(await connection.listTools(), isEmpty);
+    await connection.close();
+  });
+
+  test(
+    'close between a POST and its first read never leaves a listener',
+    () async {
+      final body = StreamController<Uint8List>(
+        onCancel: () async => throw StateError('already disconnected'),
+      );
+      addTearDown(body.close);
+      stubPosts([
+        resp(_jsonBody(_initResult())),
+        resp(_jsonBody({})),
+        resp(_openSseBody(body)),
+      ]);
+      final connection = await service.connect('https://mcp.invalid/');
+      final result = connection.listTools().then<Object?>(
+        (value) => value,
+        onError: (Object error) => error,
+      );
+      await connection.close();
+      await pumpEventQueue();
+      expect(body.hasListener, isFalse);
+      expect(
+        await result,
+        isA<DioException>().having(
+          (e) => e.type,
+          'type',
+          DioExceptionType.cancel,
+        ),
+      );
     },
   );
 

@@ -325,8 +325,13 @@ void main() {
     final pending = _McpConnection();
     final handshake = Completer<McpConnection>();
     final closing = Completer<void>();
-    when(() => service.connect('ready')).thenAnswer((_) async => ready);
-    when(() => service.connect('pending')).thenAnswer((_) => handshake.future);
+    when(
+      () => service.connect('ready', cancelHandle: any(named: 'cancelHandle')),
+    ).thenAnswer((_) async => ready);
+    when(
+      () =>
+          service.connect('pending', cancelHandle: any(named: 'cancelHandle')),
+    ).thenAnswer((_) => handshake.future);
     when(() => ready.session).thenReturn(
       const McpSession(
         sessionId: 'a',

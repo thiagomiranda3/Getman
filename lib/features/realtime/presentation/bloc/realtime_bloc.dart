@@ -9,6 +9,8 @@
 // but cannot make an old connect or queued frame batch current again.
 
 import 'dart:async';
+import 'dart:collection';
+import 'dart:developer';
 
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:getman/core/network/realtime_frame.dart';
@@ -54,9 +56,9 @@ class RealtimeBloc extends Bloc<RealtimeEvent, RealtimeState> {
   final Map<String, RealtimeConnection> _connections = {};
   final Map<String, StreamSubscription<RealtimeFrame>> _subs = {};
 
-  /// Per-tab frames awaiting their coalescing flush, and the timer that flushes
-  /// them. Both are cleared on teardown so a closing connection can't emit.
-  final Map<String, List<RealtimeFrame>> _pending = {};
+  /// Even one network chunk can deliver more than a full log before the
+  /// timer runs. Keep only the entries that can survive the next flush.
+  final Map<String, ListQueue<RealtimeFrame>> _pending = {};
   final Map<String, Timer> _flushTimers = {};
 
   // Reopen reuses tab ids. Fresh identities can be forgotten on close
@@ -67,6 +69,7 @@ class RealtimeBloc extends Bloc<RealtimeEvent, RealtimeState> {
       !isClosed && identical(_epochs[id], epoch);
 
   Future<void> _onConnect(Connect event, Emitter<RealtimeState> emit) async {
+    if (isClosed) return;
     final id = event.tabId;
     final epoch = Object();
     await _disconnect(
@@ -125,7 +128,7 @@ class RealtimeBloc extends Bloc<RealtimeEvent, RealtimeState> {
         id,
         prior.copyWith(
           handshakeKey: null,
-          frames: _capped([...prior.frames, RealtimeFrame.error(message)]),
+          frames: _latest(prior.frames, [RealtimeFrame.error(message)]),
         ),
       ),
     );
@@ -202,7 +205,7 @@ class RealtimeBloc extends Bloc<RealtimeEvent, RealtimeState> {
             handshakeKey: handshakeKey,
             frames: pending == null
                 ? session.frames
-                : _capped([...session.frames, ...pending]),
+                : _latest(session.frames, pending),
           ),
         ),
       );
@@ -231,7 +234,12 @@ class RealtimeBloc extends Bloc<RealtimeEvent, RealtimeState> {
   /// arriving within [_coalesceWindow] flush together as one batch event.
   void _bufferFrame(String tabId, RealtimeFrame frame, Object epoch) {
     if (!_current(tabId, epoch)) return;
-    (_pending[tabId] ??= <RealtimeFrame>[]).add(frame);
+    final pending = _pending[tabId] ??= ListQueue<RealtimeFrame>();
+    // An error can be followed immediately by a synthetic close, or by
+    // stale data already queued in the transport. Preserve the reason.
+    if (pending.isNotEmpty && _terminal(pending.last.direction)) return;
+    if (pending.length == _maxFrames) pending.removeFirst();
+    pending.addLast(frame);
     if (_terminal(frame.direction)) {
       _flushTimers.remove(tabId)?.cancel();
       add(_FramesBatchReceived(tabId, epoch));
@@ -253,14 +261,23 @@ class RealtimeBloc extends Bloc<RealtimeEvent, RealtimeState> {
     _appendFrames(event.tabId, [event.frame], emit);
   }
 
-  void _onFramesBatch(_FramesBatchReceived event, Emitter<RealtimeState> emit) {
+  Future<void> _onFramesBatch(
+    _FramesBatchReceived event,
+    Emitter<RealtimeState> emit,
+  ) async {
     // A batch flushed before a teardown can still be in the event queue when
     // Disconnect/Connect/RealtimeTabsClosed processes — appending it then
     // would flip `connected` true with no live connection, or inject dead
     // frames into a fresh session. Stale epoch ⇒ drop.
     if (!_current(event.tabId, event.epoch)) return;
-    final batch = _pending.remove(event.tabId);
-    if (batch != null) _appendFrames(event.tabId, batch, emit);
+    final batch = _pending[event.tabId];
+    if (batch == null) return;
+    if (_terminal(batch.last.direction)) {
+      await _disconnect(event.tabId, emit);
+      return;
+    }
+    _pending.remove(event.tabId);
+    _appendFrames(event.tabId, batch, emit);
   }
 
   /// Appends [incoming] to the tab's log (one list copy), re-applies the
@@ -268,13 +285,13 @@ class RealtimeBloc extends Bloc<RealtimeEvent, RealtimeState> {
   /// the per-frame semantics applied sequentially.
   void _appendFrames(
     String tabId,
-    List<RealtimeFrame> incoming,
+    Iterable<RealtimeFrame> incoming,
     Emitter<RealtimeState> emit,
   ) {
     if (incoming.isEmpty) return;
     final session = state.sessionFor(tabId);
     if (session.connecting) return;
-    final capped = _capped([...session.frames, ...incoming]);
+    final capped = _latest(session.frames, incoming);
     final connected = !_terminal(incoming.last.direction);
     emit(
       state.withSession(
@@ -284,11 +301,28 @@ class RealtimeBloc extends Bloc<RealtimeEvent, RealtimeState> {
     );
   }
 
-  /// Re-applies the [_maxFrames] cap, keeping the newest frames.
-  static List<RealtimeFrame> _capped(List<RealtimeFrame> frames) =>
-      frames.length > _maxFrames
-      ? frames.sublist(frames.length - _maxFrames)
-      : frames;
+  /// Incoming is a bounded queue or a single frame. Never copy entries
+  /// that are about to fall off the left edge of the log.
+  static List<RealtimeFrame> _latest(
+    List<RealtimeFrame> previous,
+    Iterable<RealtimeFrame> incoming,
+  ) {
+    final overflow = previous.length + incoming.length - _maxFrames;
+    return [...previous.skip(overflow > 0 ? overflow : 0), ...incoming];
+  }
+
+  // A peer that has already gone away may reject the final close. Keep
+  // its original error and continue releasing every independent resource.
+  static Future<void> _release(Future<void> Function() close) async {
+    try {
+      await close();
+    } on Object catch (error) {
+      log(
+        'Realtime cleanup failed (${error.runtimeType})',
+        name: 'RealtimeBloc',
+      );
+    }
+  }
 
   // Transfer ownership and detach resources before the first await.
   Future<void> _teardown(String tabId, {Object? next}) async {
@@ -302,8 +336,8 @@ class RealtimeBloc extends Bloc<RealtimeEvent, RealtimeState> {
     final sub = _subs.remove(tabId);
     final connection = _connections.remove(tabId);
     await Future.wait([
-      if (sub != null) sub.cancel(),
-      if (connection != null) connection.close(),
+      if (sub != null) _release(sub.cancel),
+      if (connection != null) _release(connection.close),
     ]);
   }
 
@@ -315,21 +349,16 @@ class RealtimeBloc extends Bloc<RealtimeEvent, RealtimeState> {
     }
     _flushTimers.clear();
     _pending.clear();
-    // Snapshot + clear BEFORE awaiting (same hardening as McpBloc.close):
-    // an in-flight _onConnect parked on a slow teardown can resume during
-    // these awaits and insert into the live maps — mutating a map mid-await-
-    // iteration throws ConcurrentModificationError, and a cleared-but-open
-    // socket would leak.
     final subs = [..._subs.values];
     final conns = [..._connections.values];
     _subs.clear();
     _connections.clear();
-    for (final sub in subs) {
-      await sub.cancel();
-    }
-    for (final conn in conns) {
-      await conn.close();
-    }
-    return await super.close();
+    // Close the event intake before a queued connect can acquire a new
+    // transport. Start every teardown even if one peer is slow to release.
+    await Future.wait<void>([
+      super.close(),
+      for (final sub in subs) _release(sub.cancel),
+      for (final conn in conns) _release(conn.close),
+    ]);
   }
 }
